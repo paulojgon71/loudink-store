@@ -46,7 +46,9 @@ export default function LoudinkStore() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedSize, setSelectedSize] = useState("");
   const [selectedColor, setSelectedColor] = useState("");
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("loudink_cart") || "[]"); } catch { return []; }
+  });
   const [cartOpen, setCartOpen] = useState(false);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,14 +58,34 @@ export default function LoudinkStore() {
   const [orderData, setOrderData] = useState({
     name: "", email: "", phone: "", address: "", city: "", zip: ""
   });
-  const [orderPlaced, setOrderPlaced] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [paidOrder, setPaidOrder] = useState("");
   const [discountCode, setDiscountCode] = useState("");
   const [discount, setDiscount] = useState(0);
   const [discountMsg, setDiscountMsg] = useState("");
 
   useEffect(() => {
     fetchProducts();
+    // Regresso da Stripe
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("checkout");
+    if (result === "success") {
+      setPaidOrder(params.get("order") || "");
+      setCart([]);
+      setPage("checkout");
+      setCheckoutStep(3);
+    } else if (result === "cancel") {
+      setPage("checkout");
+      setCheckoutStep(2);
+      setCheckoutError("Pagamento cancelado. Podes tentar novamente.");
+    }
+    if (result) window.history.replaceState({}, "", window.location.pathname);
   }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem("loudink_cart", JSON.stringify(cart)); } catch { /* ignore */ }
+  }, [cart]);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -93,7 +115,7 @@ export default function LoudinkStore() {
     setCartOpen(true);
   };
 
-  const removeFromCart = (id, size) => setCart(cart.filter(i => !(i.id === id && i.size === size)));
+  const removeFromCart = (id, size, color) => setCart(cart.filter(i => !(i.id === id && i.size === size && i.color === color)));
   const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
   const totalWithDiscount = total - (total * discount / 100);
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
@@ -109,41 +131,30 @@ export default function LoudinkStore() {
   };
 
   const placeOrder = async () => {
-    const orderNumber = "LDK-" + Date.now().toString().slice(-6);
-    const { error } = await supabase.from("orders").insert({
-      order_number: orderNumber,
-      customer_name: orderData.name,
-      customer_email: orderData.email,
-      customer_phone: orderData.phone,
-      shipping_address: orderData.address,
-      shipping_city: orderData.city,
-      shipping_zip: orderData.zip,
-      items: cart,
-      total: totalWithDiscount,
-      status: "pending",
-      payment_status: "awaiting"
-    });
-
-    if (!error) {
-      await fetch('/api/send-order-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+    setPaying(true);
+    setCheckoutError("");
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderNumber,
-          customerName: orderData.name,
-          customerEmail: orderData.email,
-          customerPhone: orderData.phone,
-          shippingAddress: orderData.address,
-          shippingCity: orderData.city,
-          shippingZip: orderData.zip,
-          items: cart,
-          total: totalWithDiscount
+          items: cart.map(i => ({ id: i.id, size: i.size, color: i.color, qty: i.qty })),
+          customer: orderData,
+          discountCode: discount > 0 ? discountCode : ""
         })
       });
-      setOrderPlaced(true);
-      setCheckoutStep(3);
+      const data = await res.json();
+      if (!res.ok || !data.url) throw new Error(data.error || "Erro ao iniciar pagamento.");
+      window.location.href = data.url;
+    } catch (err) {
+      setCheckoutError(err.message);
+      setPaying(false);
     }
   };
+
+  const zipValid = /^\d{4}-\d{3}$/.test(orderData.zip.trim());
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orderData.email.trim());
+  const step1Valid = orderData.name.trim() && emailValid && orderData.address.trim() && orderData.city.trim() && zipValid;
 
   const css = `
     @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Special+Elite&family=Barlow+Condensed:wght@300;400;600&display=swap');
@@ -349,7 +360,7 @@ export default function LoudinkStore() {
           {[["🖨️","Impressão DTF","Alta qualidade em tecido"],
             ["📦","Envio Portugal","CTT Expresso 2-3 dias"],
             ["🎨","Design Original",`${products.length} designs fictícios únicos`],
-            ["💳","Pagamento MB Way","Rápido e seguro"]].map(([icon,title,sub]) => (
+            ["💳","MB WAY · Multibanco · Cartão","Pagamento seguro"]].map(([icon,title,sub]) => (
             <div key={title}>
               <div style={{fontSize:28,marginBottom:8}}>{icon}</div>
               <div style={{fontFamily:"'Oswald',sans-serif",fontSize:16,color:"#e8e0d0",
@@ -527,7 +538,7 @@ export default function LoudinkStore() {
               <div style={{textAlign:"right"}}>
                 <div style={{fontFamily:"'Oswald',sans-serif",fontSize:16,
                   color:"#e8e0d0"}}>€{(item.price*item.qty).toFixed(2)}</div>
-                <button onClick={() => removeFromCart(item.id,item.size)} style={{
+                <button onClick={() => removeFromCart(item.id,item.size,item.color)} style={{
                   background:"none",border:"none",color:"#cc2200",cursor:"pointer",
                   fontSize:11,fontFamily:"'Barlow Condensed',sans-serif",letterSpacing:1}}>Remover</button>
               </div>
@@ -556,7 +567,7 @@ export default function LoudinkStore() {
   const CheckoutPage = () => (
     <div style={{maxWidth:800,margin:"0 auto",padding:"60px 24px"}}>
       <div style={{display:"flex",gap:0,marginBottom:48,borderBottom:"1px solid #1a1a1a",paddingBottom:24}}>
-        {["Dados","Confirmação","Pagamento MB Way"].map((s,i) => (
+        {["Dados","Confirmação","Concluído"].map((s,i) => (
           <div key={s} style={{flex:1,textAlign:"center",fontFamily:"'Barlow Condensed',sans-serif",
             fontSize:12,letterSpacing:2,textTransform:"uppercase",
             color:checkoutStep===i+1?"#cc2200":"#333",
@@ -570,8 +581,8 @@ export default function LoudinkStore() {
           <h2 style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:32,
             color:"#e8e0d0",fontStyle:"italic",marginBottom:32}}>Os teus dados</h2>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
-            {[["name","Nome completo"],["email","Email"],["phone","Telemóvel (MB Way)"],
-              ["address","Morada"],["city","Cidade"],["zip","Código Postal"]].map(([field,label]) => (
+            {[["name","Nome completo"],["email","Email"],["phone","Telemóvel"],
+              ["address","Morada"],["city","Cidade"],["zip","Código Postal (1234-567)"]].map(([field,label]) => (
               <div key={field} style={{gridColumn:field==="address"?"span 2":"span 1"}}>
                 <label style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:11,
                   letterSpacing:2,color:"#555",textTransform:"uppercase",display:"block",marginBottom:6}}>{label}</label>
@@ -613,8 +624,15 @@ export default function LoudinkStore() {
             )}
           </div>
 
-          <button className="btn-primary" style={{marginTop:32,padding:"16px 40px"}}
-            onClick={() => setCheckoutStep(2)}>Continuar →</button>
+          <p style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:13,color:"#666",
+            letterSpacing:1,marginTop:24}}>📦 Enviamos apenas para Portugal (Continente, Açores e Madeira).</p>
+          {orderData.zip && !zipValid && (
+            <p style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:13,color:"#cc2200",marginTop:8}}>
+              Código postal no formato 1234-567.</p>
+          )}
+          <button className="btn-primary" style={{marginTop:24,padding:"16px 40px",
+              opacity: step1Valid ? 1 : 0.4, cursor: step1Valid ? "pointer" : "not-allowed"}}
+            onClick={() => { if (step1Valid) setCheckoutStep(2); }}>Continuar →</button>
         </div>
       )}
 
@@ -651,12 +669,19 @@ export default function LoudinkStore() {
               €{totalWithDiscount.toFixed(2)}
             </span>
           </div>
+          {checkoutError && (
+            <p style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:14,color:"#cc2200",
+              marginBottom:16,letterSpacing:1}}>{checkoutError}</p>
+          )}
           <div style={{display:"flex",gap:16}}>
             <button className="btn-outline" onClick={() => setCheckoutStep(1)}>← Voltar</button>
-            <button className="btn-primary" style={{flex:1,padding:16}} onClick={placeOrder}>
-              Pagar com MB Way
+            <button className="btn-primary" style={{flex:1,padding:16,opacity:paying?0.5:1}}
+              disabled={paying || cart.length === 0} onClick={placeOrder}>
+              {paying ? "A abrir pagamento..." : "Pagar · MB WAY · Multibanco · Cartão"}
             </button>
           </div>
+          <p style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:12,color:"#555",
+            letterSpacing:1,marginTop:16,textAlign:"center"}}>🔒 Pagamento processado pela Stripe</p>
         </div>
       )}
 
@@ -666,11 +691,12 @@ export default function LoudinkStore() {
             border:"2px solid #cc2200",display:"flex",alignItems:"center",justifyContent:"center",
             fontSize:36,margin:"0 auto 32px"}}>✅</div>
           <h2 style={{fontFamily:"'Oswald',sans-serif",fontWeight:700,fontSize:32,
-            color:"#e8e0d0",fontStyle:"italic",marginBottom:16}}>Encomenda Registada!</h2>
+            color:"#e8e0d0",fontStyle:"italic",marginBottom:16}}>Obrigado pela encomenda!</h2>
           <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:14,
-            color:"#666",letterSpacing:1,marginBottom:32}}>
-            Vais receber um pedido MB Way no número {orderData.phone}.<br/>
-            Confirma o pagamento na app MB Way para finalizar.
+            color:"#888",letterSpacing:1,marginBottom:32,lineHeight:1.6}}>
+            {paidOrder && <>Encomenda <b style={{color:"#e8e0d0"}}>{paidOrder}</b><br/></>}
+            Vais receber um email de confirmação assim que o pagamento for confirmado.<br/>
+            Se escolheste Multibanco, paga a referência indicada para concluirmos o envio.
           </div>
           <button className="btn-primary" onClick={() => { setCart([]); setPage("home"); }}>
             Voltar à Loja
