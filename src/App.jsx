@@ -115,6 +115,9 @@ export default function LoudinkStore() {
     setCartOpen(true);
   };
 
+  const changeQty = (id, size, color, delta) => setCart(cart
+    .map(i => (i.id === id && i.size === size && i.color === color) ? {...i, qty: Math.min(20, i.qty + delta)} : i)
+    .filter(i => i.qty > 0));
   const removeFromCart = (id, size, color) => setCart(cart.filter(i => !(i.id === id && i.size === size && i.color === color)));
   const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
   const totalWithDiscount = total - (total * discount / 100);
@@ -533,7 +536,17 @@ export default function LoudinkStore() {
                 <div style={{fontFamily:"'Oswald',sans-serif",fontWeight:600,fontSize:16,
                   color:"#e8e0d0",fontStyle:"italic"}}>{item.band}</div>
                 <div style={{fontFamily:"'Barlow Condensed',sans-serif",fontSize:11,
-                  color:"#555",letterSpacing:1}}>Tam. {item.size} · {item.color} · Qty {item.qty}</div>
+                  color:"#555",letterSpacing:1}}>Tam. {item.size} · {item.color}</div>
+                <div style={{display:"flex",alignItems:"center",gap:10,marginTop:8}}>
+                  {[["−",-1],["+",1]].map(([sym,d],idx) => (
+                    <button key={sym} aria-label={d<0?"Diminuir quantidade":"Aumentar quantidade"}
+                      onClick={() => changeQty(item.id,item.size,item.color,d)}
+                      style={{order:idx===0?0:2,width:30,height:30,background:"#161616",border:"1px solid #2a2a2a",
+                        color:"#e8e0d0",cursor:"pointer",fontSize:16,lineHeight:1}}>{sym}</button>
+                  ))}
+                  <span style={{order:1,minWidth:20,textAlign:"center",fontFamily:"'Oswald',sans-serif",
+                    fontSize:15,color:"#e8e0d0"}}>{item.qty}</span>
+                </div>
               </div>
               <div style={{textAlign:"right"}}>
                 <div style={{fontFamily:"'Oswald',sans-serif",fontSize:16,
