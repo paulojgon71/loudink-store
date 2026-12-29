@@ -137,6 +137,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ url: session.url, orderNumber });
   } catch (err) {
     console.error('checkout error', err);
-    return res.status(500).json({ error: 'Não foi possível iniciar o pagamento. Tenta novamente.' });
+    const detail = process.env.VERCEL_ENV === 'production' ? '' : ` [detalhe: ${err?.message || err}]`;
+    return res.status(500).json({ error: 'Não foi possível iniciar o pagamento. Tenta novamente.' + detail });
   }
 }
