@@ -13,10 +13,10 @@ const itemsTable = (items) => `
   <table style="width:100%;margin-top:16px;border-collapse:collapse">
     <tbody>${items.map((i) => `
       <tr>
-        <td style="padding:8px;border-bottom:1px solid #333">${esc(i.band)}${i.tour ? ` — ${esc(i.tour)}` : ''}</td>
-        <td style="padding:8px;border-bottom:1px solid #333;text-align:center">Tam. ${esc(i.size)} · ${esc(i.color)}</td>
-        <td style="padding:8px;border-bottom:1px solid #333;text-align:center">${esc(i.qty)}</td>
-        <td style="padding:8px;border-bottom:1px solid #333;text-align:right">${euro(i.price * i.qty)}</td>
+        <td style="padding:8px;color:#e8e0d0;border-bottom:1px solid #333">${esc(i.band)}${i.tour ? ` — ${esc(i.tour)}` : ''}</td>
+        <td style="padding:8px;color:#e8e0d0;border-bottom:1px solid #333;text-align:center">Tam. ${esc(i.size)} · ${esc(i.color)}</td>
+        <td style="padding:8px;color:#e8e0d0;border-bottom:1px solid #333;text-align:center">${esc(i.qty)}</td>
+        <td style="padding:8px;color:#e8e0d0;border-bottom:1px solid #333;text-align:right">${euro(i.price * i.qty)}</td>
       </tr>`).join('')}
     </tbody>
   </table>`;
