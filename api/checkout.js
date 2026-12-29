@@ -101,7 +101,7 @@ export default async function handler(req, res) {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       locale: 'pt',
-      payment_method_types: ['card', 'mb_way', 'multibanco'],
+      allowed_payment_method_types: ['card', 'mb_way', 'multibanco'],
       customer_email: c.email,
       client_reference_id: orderNumber,
       metadata: { order_number: orderNumber },
